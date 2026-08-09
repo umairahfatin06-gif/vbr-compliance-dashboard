@@ -17,7 +17,13 @@ from flask import Flask
 
 def create_app() -> Flask:
     """Build and configure a Flask application instance."""
-    app = Flask(__name__)
+    # static_folder=None: this app has no top-level static folder of
+    # its own - all static files (style.css) belong to the web
+    # blueprint instead. Without this, Flask registers its own
+    # default "/static/<filename>" route pointing at a folder that
+    # doesn't exist, which silently collides with and shadows the
+    # blueprint's real static route at the same URL.
+    app = Flask(__name__, static_folder=None)
 
     # Import here (not at the top of the file) to avoid a circular
     # import: routes.py will need to import things that depend on

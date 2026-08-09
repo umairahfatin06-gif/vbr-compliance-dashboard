@@ -23,7 +23,11 @@ from app.compliance.checker import check_compliance
 # e.g. `from app.fetch.vbr_client import get_vm_inventory, get_backup_status`
 from tests.fixtures.mock_vbr_data import backup_status, vm_inventory
 
-web_blueprint = Blueprint("web", __name__, template_folder="templates")
+web_blueprint = Blueprint(
+    "web", __name__,
+    template_folder="templates",
+    static_folder="static",
+)
 
 
 @web_blueprint.route("/")
