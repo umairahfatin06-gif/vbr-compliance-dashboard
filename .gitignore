@@ -1,6 +1,10 @@
 # Environment / secrets - never commit real credentials
 .env
 
+# Runtime data - the latest compliance result, generated at runtime,
+# not source code. Should not be committed.
+data/
+
 # Python
 __pycache__/
 *.pyc

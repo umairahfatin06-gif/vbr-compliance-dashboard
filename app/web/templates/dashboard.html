@@ -8,6 +8,17 @@
 <body>
     <h1>VBR Backup Compliance Dashboard</h1>
 
+    <form method="POST" action="{{ url_for('web.run_check') }}">
+        <button type="submit">Run Compliance Check</button>
+    </form>
+
+    {% if checked_at %}
+        <p class="last-checked">Last checked: {{ checked_at.strftime('%Y-%m-%d %H:%M:%S') }}</p>
+    {% else %}
+        <p class="last-checked">No compliance check has been run yet. Click the button above to run one.</p>
+    {% endif %}
+
+    {% if results %}
     <table>
         <thead>
             <tr>
@@ -26,5 +37,6 @@
             {% endfor %}
         </tbody>
     </table>
+    {% endif %}
 </body>
 </html>
