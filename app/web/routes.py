@@ -19,12 +19,12 @@ This split matches the real workflow confirmed with the supervisor:
 compliance is checked manually, once a month - not on every page
 load, and not on an automatic schedule.
 
-IMPORTANT - current placeholder behaviour:
-Since real VBR/TestPod access isn't available yet, run_check() uses
-the mock data from tests/fixtures/mock_vbr_data.py directly, instead
-of calling a real fetch module. That import is clearly marked below.
-When the real fetch module exists, ONLY the two lines marked
-"PLACEHOLDER" change - nothing else in this file needs to change.
+FETCH LAYER: run_check() below calls app.fetch.vbr_client, which
+currently returns mock data internally (see that file's own
+docstring/TODOs for why). This file itself has no PLACEHOLDER left
+to swap - once real VBR access is confirmed, only the INSIDE of
+vbr_client.py's two functions needs to change. Nothing in this file
+does.
 """
 
 from datetime import datetime
@@ -32,11 +32,8 @@ from datetime import datetime
 from flask import Blueprint, redirect, render_template, url_for
 
 from app.compliance.checker import check_compliance
+from app.fetch.vbr_client import get_backup_status, get_vm_inventory
 from app.store import load_latest_result, save_latest_result
-
-# PLACEHOLDER: replace this import with the real fetch module later,
-# e.g. `from app.fetch.vbr_client import get_vm_inventory, get_backup_status`
-from tests.fixtures.mock_vbr_data import backup_status, vm_inventory
 
 web_blueprint = Blueprint(
     "web", __name__,
@@ -56,10 +53,8 @@ def dashboard():
 def run_check():
     """Fetch VBR data, run the compliance check, and store the result."""
 
-    # PLACEHOLDER: these two variables should eventually come from
-    # the real fetch module instead of the mock fixture import above.
-    inventory = vm_inventory
-    statuses = backup_status
+    inventory = get_vm_inventory()
+    statuses = get_backup_status()
 
     results = check_compliance(inventory, statuses, now=datetime.now())
     save_latest_result(results, checked_at=datetime.now())
