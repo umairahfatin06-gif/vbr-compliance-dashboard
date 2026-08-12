@@ -1,39 +1,33 @@
 """
 Flask routes for the compliance dashboard.
 
-This file is intentionally the ONLY place that knows about Flask.
-It does not contain any compliance logic itself - it just calls the
-compliance module and hands the result to a template.
+ARCHITECTURE (updated per supervisor's direction): this is now a
+PUSH model, not pull. The WebPage VM never reaches out to VBR.
+Instead:
 
-Two separate routes, on purpose:
-    GET  /            - only DISPLAYS whatever was last stored.
-                         Never fetches, never runs the compliance
-                         checker. Safe to load/reload as often as
-                         you like - it has no side effects.
-    POST /run-check    - the actual ACTION. Fetches data, runs the
-                         compliance checker, and saves the result.
-                         Only happens when the engineer clicks the
-                         "Run Compliance Check" button.
+    GET  /        - displays whatever was last stored. Read-only,
+                    no side effects, same as before.
+    POST /ingest  - receives VM inventory + backup status data
+                    PUSHED IN from a PowerShell script running on
+                    the VBR server itself (see
+                    scripts/powershell/collect_and_send.ps1).
+                    Validates it, runs the existing compliance
+                    checker, and stores the result.
 
-This split matches the real workflow confirmed with the supervisor:
-compliance is checked manually, once a month - not on every page
-load, and not on an automatic schedule.
-
-FETCH LAYER: run_check() below calls app.fetch.vbr_client, which
-currently returns mock data internally (see that file's own
-docstring/TODOs for why). This file itself has no PLACEHOLDER left
-to swap - once real VBR access is confirmed, only the INSIDE of
-vbr_client.py's two functions needs to change. Nothing in this file
-does.
+There is no fetch step here anymore - no PowerShell Remoting, no
+subprocess, no Invoke-Command. This file has no idea HOW the data
+was collected on the VBR side; it only knows the CONTRACT shape
+it expects to receive (VmInventoryEntry / BackupStatusEntry from
+app.fetch.vbr_client).
 """
 
 from datetime import datetime
 
-from flask import Blueprint, redirect, render_template, url_for
+from flask import Blueprint, jsonify, render_template, request
 
 from app.compliance.checker import check_compliance
-from app.fetch.vbr_client import get_backup_status, get_vm_inventory
 from app.store import load_latest_result, save_latest_result
+from config.settings import INGEST_SECRET, STALE_THRESHOLD_HOURS
 
 web_blueprint = Blueprint(
     "web", __name__,
@@ -49,20 +43,45 @@ def dashboard():
     return render_template("dashboard.html", results=results, checked_at=checked_at)
 
 
-@web_blueprint.route("/run-check", methods=["POST"])
-def run_check():
-    """Fetch VBR data, run the compliance check, and store the result."""
+@web_blueprint.route("/ingest", methods=["POST"])
+def ingest():
+    """
+    Receive VM inventory + backup status data pushed in from the
+    VBR server's PowerShell script, run the compliance check, and
+    store the result.
+    """
 
-    inventory = get_vm_inventory()
-    statuses = get_backup_status()
+    # --- Step 1: check the shared secret BEFORE touching the body ---
+    # This is the only thing standing between this endpoint and
+    # anyone on the network who finds the URL. A wrong or missing
+    # key is rejected immediately - we don't even look at the JSON.
+    provided_key = request.headers.get("X-Ingest-Key")
+    if provided_key != INGEST_SECRET:
+        return jsonify({"error": "Invalid or missing X-Ingest-Key header"}), 401
 
-    results = check_compliance(inventory, statuses, now=datetime.now())
+    # --- Step 2: parse and validate the JSON body's shape ---
+    payload = request.get_json(silent=True)
+    if payload is None:
+        return jsonify({"error": "Request body must be valid JSON"}), 400
+
+    vm_inventory = payload.get("vm_inventory")
+    backup_status = payload.get("backup_status")
+
+    if not isinstance(vm_inventory, list) or not isinstance(backup_status, list):
+        return jsonify({
+            "error": "Payload must contain 'vm_inventory' and 'backup_status' as lists"
+        }), 400
+
+    # --- Step 3: run the SAME compliance logic as before, unchanged ---
+    results = check_compliance(
+        vm_inventory,
+        backup_status,
+        now=datetime.now(),
+        stale_threshold_hours=STALE_THRESHOLD_HOURS,
+    )
     save_latest_result(results, checked_at=datetime.now())
 
-    # Redirect back to the dashboard rather than rendering directly.
-    # This avoids a common browser annoyance: if we rendered the
-    # page directly here, refreshing the browser afterwards would
-    # re-submit the POST (and re-run the check) via the browser's
-    # "resend form data?" prompt. Redirecting turns the follow-up
-    # into a plain GET, which is always safe to reload.
-    return redirect(url_for("web.dashboard"))
+    return jsonify({
+        "status": "ok",
+        "vm_count": len(results),
+    }), 200
